@@ -1,4 +1,4 @@
-from odoo import Command, api, fields, models, _
+from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 
 
@@ -23,7 +23,11 @@ class ManpowerRequestSeat(models.Model):
     request_id = fields.Many2one(
         'approval.request', required=True, ondelete='cascade', index=True,
     )
+    line_id = fields.Many2one(
+        'manpower.request.line', ondelete='cascade', index=True,
+    )
     company_id = fields.Many2one(related='request_id.company_id', store=True, index=True)
+    job_id = fields.Many2one(related='line_id.job_id', store=True)
     fill_type = fields.Selection(FILL_TYPE_SELECTION, required=True)
     employee_id = fields.Many2one('hr.employee', check_company=True)
     department_id = fields.Many2one('hr.department', check_company=True)
@@ -47,7 +51,8 @@ class ManpowerRequestFill(models.TransientModel):
         if not self.env.user.has_group('hr.group_hr_user'):
             raise UserError(_("Only HR can fill manpower seats."))
         self.request_id.apply_manpower_fill([
-            (line.fill_type, line.employee_id, line.department_id) for line in self.line_ids
+            (line.request_line_id, line.fill_type, line.employee_id, line.department_id)
+            for line in self.line_ids
         ])
         return {'type': 'ir.actions.act_window_close'}
 
@@ -59,6 +64,9 @@ class ManpowerRequestFillLine(models.TransientModel):
     wizard_id = fields.Many2one('manpower.request.fill', required=True, ondelete='cascade')
     company_id = fields.Many2one(related='wizard_id.request_id.company_id')
     department_ids = fields.Many2many(related='wizard_id.request_id.department_ids')
+    request_line_id = fields.Many2one('manpower.request.line', required=True, readonly=True)
+    job_id = fields.Many2one(related='request_line_id.job_id', readonly=True)
+    contract_type_id = fields.Many2one(related='request_line_id.contract_type_id', readonly=True)
     fill_type = fields.Selection(FILL_TYPE_SELECTION)
     employee_id = fields.Many2one(
         'hr.employee',

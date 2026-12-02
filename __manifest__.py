@@ -1,6 +1,6 @@
 {
     'name': 'Manpower Planning',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.0',
     'category': 'Human Resources/Approvals',
     'summary': 'Department and project headcount plans with department create-or-select targeting',
     'author': 'Top System Solutions Technologies PLC',
@@ -15,6 +15,7 @@
         'security/ir.model.access.csv',
         'security/manpower_security.xml',
         'data/approval_category_data.xml',
+        'data/manpower_migrate.xml',
         'views/hr_manpower_plan_views.xml',
         'views/approval_category_views.xml',
         'views/approval_request_views.xml',
