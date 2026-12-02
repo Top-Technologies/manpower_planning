@@ -22,6 +22,10 @@ class ApprovalRequest(models.Model):
     )
     has_manpower_justification = fields.Selection(related='category_id.has_manpower_justification')
 
+    manpower_plan_id = fields.Many2one(
+        'hr.manpower.plan', string="Manpower Plan", tracking=True, check_company=True,
+        domain="[('company_id', '=', company_id), ('state', '=', 'approved')]",
+    )
     plan_scope = fields.Selection(
         [('department', 'Department'), ('project', 'Project')],
         tracking=True,
@@ -43,8 +47,16 @@ class ApprovalRequest(models.Model):
         'hr.job', tracking=True, check_company=True,
         domain="['|', ('company_id', '=', False), ('company_id', '=', company_id)]",
     )
-    contract_type_id = fields.Many2one('hr.contract.type', string="Contract Type", tracking=True)
+    contract_type_id = fields.Many2one('hr.contract.type', string="Deployment Type", tracking=True)
+    date_start = fields.Date(string="Date Start", tracking=True)
+    date_end = fields.Date(string="Date End", tracking=True)
     requested_headcount = fields.Integer(default=1, tracking=True)
+    allowed_job_ids = fields.Many2many(
+        'hr.job', compute='_compute_allowed_plan_values', compute_sudo=True,
+    )
+    allowed_contract_type_ids = fields.Many2many(
+        'hr.contract.type', compute='_compute_allowed_plan_values', compute_sudo=True,
+    )
     justification_reason = fields.Selection(
         [
             ('replacement', 'Replacement'),
@@ -98,8 +110,42 @@ class ApprovalRequest(models.Model):
             self._materialize_project_departments()
         return res
 
+    @api.depends('manpower_plan_id', 'manpower_plan_id.line_ids', 'job_id')
+    def _compute_allowed_plan_values(self):
+        for request in self:
+            lines = request.manpower_plan_id.line_ids
+            request.allowed_job_ids = lines.job_id
+            if request.job_id:
+                lines = lines.filtered(lambda line: line.job_id == request.job_id)
+            request.allowed_contract_type_ids = lines.contract_type_id
+
+    @api.onchange('manpower_plan_id')
+    def _onchange_manpower_plan_id(self):
+        plan = self.manpower_plan_id
+        if not plan:
+            return
+        self.plan_scope = plan.plan_scope
+        self.department_mode = 'existing'
+        self.new_department_name = False
+        if plan.plan_scope == 'department':
+            self.department_id = plan.department_id
+            self.department_ids = [Command.clear()]
+        else:
+            self.department_id = False
+            self.department_ids = [Command.set(plan.department_ids.ids)]
+        if self.job_id and self.job_id not in plan.line_ids.job_id:
+            self.job_id = False
+            self.contract_type_id = False
+        elif self.contract_type_id and self.contract_type_id not in plan.line_ids.filtered(
+            lambda line: line.job_id == self.job_id
+        ).contract_type_id:
+            self.contract_type_id = False
+        self._sync_dates_from_plan_line()
+
     @api.onchange('plan_scope')
     def _onchange_plan_scope(self):
+        if self.manpower_plan_id:
+            return
         if self.plan_scope == 'department':
             self.department_ids = [Command.clear()]
             self.department_mode = 'existing'
@@ -107,9 +153,32 @@ class ApprovalRequest(models.Model):
         elif self.plan_scope == 'project':
             self.department_id = False
 
+    @api.onchange('job_id')
+    def _onchange_job_id(self):
+        if self.contract_type_id and self.contract_type_id not in self.allowed_contract_type_ids:
+            self.contract_type_id = False
+        self._sync_dates_from_plan_line()
+
+    @api.onchange('contract_type_id')
+    def _onchange_contract_type_id(self):
+        self._sync_dates_from_plan_line()
+
+    def _sync_dates_from_plan_line(self):
+        line = self._matching_plan_line(self.manpower_plan_id)
+        if line:
+            self.date_start = line.date_start
+            self.date_end = line.date_end
+        elif self.manpower_plan_id:
+            self.date_start = self.manpower_plan_id.date_start
+            self.date_end = self.manpower_plan_id.date_end
+
     def _manpower_inputs_ready(self):
         self.ensure_one()
-        if not self.is_manpower_request or not self.job_id or not self.plan_scope or not self.contract_type_id:
+        if not self.is_manpower_request or not self.manpower_plan_id:
+            return False
+        if not self.job_id or not self.plan_scope or not self.contract_type_id:
+            return False
+        if not self.date_start or not self.date_end:
             return False
         if self.plan_scope == 'department':
             return bool(self.department_id)
@@ -131,18 +200,17 @@ class ApprovalRequest(models.Model):
         }
 
     @api.depends(
-        'is_manpower_request', 'plan_scope', 'department_id', 'department_ids',
-        'job_id', 'contract_type_id', 'requested_headcount',
+        'is_manpower_request', 'manpower_plan_id', 'plan_scope', 'department_id',
+        'department_ids', 'job_id', 'contract_type_id', 'requested_headcount',
         'company_id', 'request_status', 'manpower_open_headcount',
         'manpower_unfilled_headcount',
     )
     def _compute_manpower_quota(self):
-        today = fields.Date.context_today(self)
         for request in self:
             vals = request._manpower_zero_vals(request.is_manpower_request)
             if request._manpower_inputs_ready():
-                plan = request._find_active_manpower_plan(today)
-                line = request._matching_plan_line(plan, today)
+                plan = request.manpower_plan_id
+                line = request._matching_plan_line(plan)
                 actual = request._manpower_actual_headcount()
                 applicants = request._manpower_applicant_headcount()
                 pending = request._manpower_pending_headcount()
@@ -178,32 +246,17 @@ class ApprovalRequest(models.Model):
                 vals['forecast_balance'] = -(request.requested_headcount or 0)
             request.update(vals)
 
-    def _find_active_manpower_plan(self, today):
+    def _matching_plan_line(self, plan):
         self.ensure_one()
-        domain = [
-            ('state', '=', 'approved'),
-            ('company_id', '=', self.company_id.id),
-            ('plan_scope', '=', self.plan_scope),
-            ('date_start', '<=', today),
-            ('date_end', '>=', today),
-        ]
-        if self.plan_scope == 'department':
-            domain.append(('department_id', '=', self.department_id.id))
-        else:
-            plans = self.env['hr.manpower.plan'].search(domain, order='date_start desc, id desc')
-            wanted = set(self.department_ids.ids)
-            return plans.filtered(lambda plan: wanted and wanted <= set(plan.department_ids.ids))[:1]
-        return self.env['hr.manpower.plan'].search(domain, order='date_start desc, id desc', limit=1)
-
-    def _matching_plan_line(self, plan, day):
-        self.ensure_one()
+        if not plan:
+            return self.env['hr.manpower.plan.line']
         lines = plan.line_ids.filtered(
             lambda line: line.job_id == self.job_id and line.contract_type_id == self.contract_type_id
         )
         return lines[:1]
 
     def _manpower_actual_headcount(self):
-        """Active employees in the request departments, job, and contract type."""
+        """Active employees in the request departments, job, and deployment type."""
         self.ensure_one()
         departments = self.department_id if self.plan_scope == 'department' else self.department_ids
         if not departments:
@@ -236,16 +289,12 @@ class ApprovalRequest(models.Model):
         domain = [
             ('is_manpower_request', '=', True),
             ('company_id', '=', self.company_id.id),
-            ('plan_scope', '=', self.plan_scope),
+            ('manpower_plan_id', '=', self.manpower_plan_id.id),
             ('job_id', '=', self.job_id.id),
+            ('contract_type_id', '=', self.contract_type_id.id),
         ]
         if isinstance(self.id, int):
             domain.append(('id', '!=', self.id))
-        if self.plan_scope == 'department':
-            domain.append(('department_id', '=', self.department_id.id))
-        elif self.department_key:
-            domain.append(('department_key', '=', self.department_key))
-        domain.append(('contract_type_id', '=', self.contract_type_id.id))
         return domain
 
     def _sum_sibling_requests(self, extra_domain, field_name):
@@ -277,15 +326,21 @@ class ApprovalRequest(models.Model):
     def _check_manpower_ready(self):
         self.ensure_one()
         labels = []
+        if not self.manpower_plan_id:
+            labels.append(_("Manpower Plan"))
+        elif self.manpower_plan_id.state != 'approved':
+            raise ValidationError(_("Select an approved manpower plan before submitting."))
         if not self.plan_scope:
             labels.append(_("Scope"))
         if self.plan_scope == 'department' and not self.department_id:
             labels.append(_("Department"))
         if not self.contract_type_id:
-            labels.append(_("Contract Type"))
-        if self.plan_scope == 'project' and not self.department_ids and not (
-            self.department_mode == 'create' and (self.new_department_name or '').strip()
-        ):
+            labels.append(_("Deployment Type"))
+        if not self.date_start:
+            labels.append(_("Date Start"))
+        if not self.date_end:
+            labels.append(_("Date End"))
+        if self.plan_scope == 'project' and not self.department_ids:
             labels.append(_("Department"))
         if not self.job_id:
             labels.append(_("Job Position"))
@@ -296,15 +351,39 @@ class ApprovalRequest(models.Model):
                 "Complete the manpower request before submitting: %s.",
                 ", ".join(labels),
             ))
+        if self.date_start and self.date_end and self.date_start > self.date_end:
+            raise ValidationError(_("The end date must be on or after the start date."))
         if self.requested_headcount < 1:
             raise ValidationError(_("Requested headcount must be at least 1."))
+        if not self._matching_plan_line(self.manpower_plan_id):
+            raise ValidationError(_(
+                "The selected job and deployment type are not on manpower plan %s.",
+                self.manpower_plan_id.display_name,
+            ))
 
     def action_confirm(self):
         manpower = self.filtered('is_manpower_request')
-        manpower._materialize_project_departments()
         for request in manpower:
+            if request.manpower_plan_id:
+                request._apply_plan_targets()
             request._check_manpower_ready()
         return super().action_confirm()
+
+    def _apply_plan_targets(self):
+        self.ensure_one()
+        plan = self.manpower_plan_id
+        vals = {
+            'plan_scope': plan.plan_scope,
+            'department_mode': 'existing',
+            'new_department_name': False,
+        }
+        if plan.plan_scope == 'department':
+            vals['department_id'] = plan.department_id.id
+            vals['department_ids'] = [Command.clear()]
+        else:
+            vals['department_id'] = False
+            vals['department_ids'] = [Command.set(plan.department_ids.ids)]
+        self.with_context(skip_department_materialize=True).write(vals)
 
     def _sync_manpower_execution(self, previous_status):
         for request in self.filtered('is_manpower_request'):
@@ -465,7 +544,7 @@ class ApprovalRequest(models.Model):
         )
         if same_department and same_contract:
             raise UserError(_(
-                "%(employee)s is already in %(department)s for this contract type.",
+                "%(employee)s is already in %(department)s for this deployment type.",
                 employee=employee.display_name,
                 department=department.display_name,
             ))
@@ -543,7 +622,7 @@ class ApprovalRequest(models.Model):
             sentence = "%s %s" % (sentence, _("The job position is now open for recruitment."))
         if self.contract_type_id:
             sentence = "%s %s" % (sentence, _(
-                "Contract type: %s.",
+                "Deployment type: %s.",
                 self.contract_type_id.display_name,
             ))
         job.message_post(body=Markup("<p>%s %s</p>") % (escape(sentence), link))
@@ -567,11 +646,12 @@ class ApprovalRequest(models.Model):
 
     def action_open_active_plan(self):
         self.ensure_one()
-        if not self.active_plan_id:
-            raise UserError(_("No active manpower plan matches this request."))
+        plan = self.manpower_plan_id or self.active_plan_id
+        if not plan:
+            raise UserError(_("No manpower plan is linked to this request."))
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'hr.manpower.plan',
             'view_mode': 'form',
-            'res_id': self.active_plan_id.id,
+            'res_id': plan.id,
         }

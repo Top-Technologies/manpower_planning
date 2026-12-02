@@ -17,12 +17,15 @@
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <div>
                             <h3 class="mb-0">Manpower Plan Verification</h3>
-                            <div class="text-muted" invisible="not active_plan_name">
-                                <field name="active_plan_name" nolabel="1" class="oe_inline"/>
+                            <div class="text-muted" invisible="not manpower_plan_id">
+                                <field name="manpower_plan_id" nolabel="1" class="oe_inline" readonly="1"
+                                    options="{'no_open': True}"/>
                                 <button name="action_open_active_plan" type="object" string="Open plan"
-                                    class="btn btn-link p-0 align-baseline" invisible="not active_plan_id"
+                                    class="btn btn-link p-0 align-baseline"
+                                    invisible="not manpower_plan_id"
                                     groups="hr.group_hr_user"/>
                                 <field name="active_plan_id" invisible="1" groups="hr.group_hr_user"/>
+                                <field name="active_plan_name" invisible="1"/>
                             </div>
                         </div>
                         <field name="quota_status" widget="badge" nolabel="1"
@@ -78,14 +81,14 @@
                         <field name="pending_request_headcount" class="oe_inline" nolabel="1"/> pending +
                         <field name="approved_open_headcount" class="oe_inline" nolabel="1"/> approved still open.
                         Approved still open includes seats waiting for Fill seats and seats already opened for recruitment.
-                        On a department, Current is employees in that department, job, and contract type. On a project, Current is employees in the selected departments, job, and contract type.
+                        On a department, Current is employees in that department, job, and deployment type. On a project, Current is employees in the selected departments, job, and deployment type.
                     </div>
                     <div class="alert alert-danger mt-3 mb-0" role="alert" invisible="quota_status != 'exceeds_plan'">
                         This request is over the quota set on the manpower plan. Net remaining after this request is
                         <field name="forecast_balance" class="oe_inline" nolabel="1"/>.
                     </div>
                     <div class="alert alert-warning mt-3 mb-0" role="alert" invisible="quota_status != 'no_plan'">
-                        No approved manpower plan line covers these departments, this job, and this contract type.
+                        Select an approved manpower plan, then a job and deployment type that appear on that plan.
                     </div>
                     <div class="alert alert-info mt-3 mb-0" role="alert"
                         invisible="request_status != 'approved' or manpower_unfilled_headcount &lt; 1">
@@ -101,27 +104,37 @@
                 <field name="has_manpower_job" invisible="1"/>
                 <field name="has_manpower_headcount" invisible="1"/>
                 <field name="has_manpower_justification" invisible="1"/>
-                <field name="plan_scope" readonly="request_status != 'new'"
+                <field name="allowed_job_ids" invisible="1"/>
+                <field name="allowed_contract_type_ids" invisible="1"/>
+                <field name="manpower_plan_id" readonly="request_status != 'new'"
+                    invisible="not is_manpower_request"
+                    required="is_manpower_request"
+                    options="{'no_create': True}"/>
+                <field name="plan_scope" readonly="1"
                     invisible="not is_manpower_request or has_manpower_scope == 'no'"
-                    required="is_manpower_request and has_manpower_scope == 'required'"/>
-                <field name="department_id" readonly="request_status != 'new'"
+                    force_save="1"/>
+                <field name="department_id" readonly="1"
                     invisible="not is_manpower_request or plan_scope != 'department'"
-                    required="is_manpower_request and plan_scope == 'department'"/>
-                <field name="department_mode" readonly="request_status != 'new'"
+                    force_save="1"/>
+                <field name="department_mode" invisible="1" force_save="1"/>
+                <field name="department_ids" widget="many2many_tags" readonly="1"
                     invisible="not is_manpower_request or plan_scope != 'project'"
-                    required="is_manpower_request and plan_scope == 'project'"/>
-                <field name="department_ids" widget="many2many_tags" readonly="request_status != 'new'"
-                    invisible="not is_manpower_request or plan_scope != 'project' or department_mode == 'create'"
-                    required="is_manpower_request and plan_scope == 'project' and department_mode == 'existing'"/>
-                <field name="new_department_name" readonly="request_status != 'new'"
-                    invisible="not is_manpower_request or plan_scope != 'project' or department_mode != 'create'"
-                    required="is_manpower_request and plan_scope == 'project' and department_mode == 'create'"/>
+                    force_save="1"/>
+                <field name="new_department_name" invisible="1"/>
                 <field name="job_id" readonly="request_status != 'new'"
                     invisible="not is_manpower_request or has_manpower_job == 'no'"
-                    required="is_manpower_request and has_manpower_job == 'required'"/>
-                <field name="contract_type_id" readonly="request_status != 'new'"
-                    invisible="not is_manpower_request or not plan_scope"
-                    required="is_manpower_request and plan_scope"/>
+                    required="is_manpower_request and has_manpower_job == 'required'"
+                    domain="[('id', 'in', allowed_job_ids)]"/>
+                <field name="contract_type_id" string="Deployment Type" readonly="request_status != 'new'"
+                    invisible="not is_manpower_request or not manpower_plan_id"
+                    required="is_manpower_request and manpower_plan_id"
+                    domain="[('id', 'in', allowed_contract_type_ids)]"/>
+                <field name="date_start" readonly="request_status != 'new'"
+                    invisible="not is_manpower_request or not manpower_plan_id"
+                    required="is_manpower_request and manpower_plan_id"/>
+                <field name="date_end" readonly="request_status != 'new'"
+                    invisible="not is_manpower_request or not manpower_plan_id"
+                    required="is_manpower_request and manpower_plan_id"/>
                 <field name="requested_headcount" readonly="request_status != 'new'"
                     invisible="not is_manpower_request or has_manpower_headcount == 'no'"
                     required="is_manpower_request and has_manpower_headcount == 'required'"/>
@@ -151,11 +164,14 @@
             <list>
                 <field name="name"/>
                 <field name="request_owner_id" widget="many2one_avatar_user"/>
+                <field name="manpower_plan_id"/>
                 <field name="plan_scope"/>
                 <field name="department_id"/>
                 <field name="department_ids" widget="many2many_tags" optional="show"/>
                 <field name="job_id"/>
-                <field name="contract_type_id" optional="show"/>
+                <field name="contract_type_id" string="Deployment Type" optional="show"/>
+                <field name="date_start" optional="show"/>
+                <field name="date_end" optional="show"/>
                 <field name="requested_headcount"/>
                 <field name="forecast_balance"/>
                 <field name="quota_status" widget="badge"

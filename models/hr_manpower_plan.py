@@ -38,6 +38,10 @@ class HrManpowerPlan(models.Model):
     )
     date_start = fields.Date(required=True, tracking=True, index=True)
     date_end = fields.Date(required=True, tracking=True, index=True)
+    duration_days = fields.Integer(
+        string="Duration", compute='_compute_duration_days', store=True,
+        help="Number of days covered by this plan, including the start and end dates.",
+    )
     line_ids = fields.One2many('hr.manpower.plan.line', 'plan_id', copy=True)
     request_count = fields.Integer(compute='_compute_request_count')
     can_manage_plan = fields.Boolean(compute='_compute_can_manage_plan')
@@ -60,11 +64,19 @@ class HrManpowerPlan(models.Model):
         for plan in self:
             plan.can_manage_plan = is_hr_manager
 
-    @api.depends('plan_scope', 'department_id', 'department_ids', 'line_ids.job_id', 'company_id')
+    @api.depends('date_start', 'date_end')
+    def _compute_duration_days(self):
+        for plan in self:
+            if plan.date_start and plan.date_end and plan.date_end >= plan.date_start:
+                plan.duration_days = (plan.date_end - plan.date_start).days + 1
+            else:
+                plan.duration_days = 0
+
+    @api.depends('line_ids', 'company_id')
     def _compute_request_count(self):
         Request = self.env['approval.request'].sudo()
         for plan in self:
-            plan.request_count = Request.search_count(plan._request_domain()) if plan.line_ids else 0
+            plan.request_count = Request.search_count(plan._request_domain())
 
     @api.onchange('plan_scope')
     def _onchange_plan_scope(self):
@@ -125,17 +137,10 @@ class HrManpowerPlan(models.Model):
 
     def _request_domain(self):
         self.ensure_one()
-        domain = [
+        return [
             ('is_manpower_request', '=', True),
-            ('company_id', '=', self.company_id.id),
-            ('plan_scope', '=', self.plan_scope),
-            ('job_id', 'in', self.line_ids.job_id.ids),
+            ('manpower_plan_id', '=', self.id),
         ]
-        if self.plan_scope == 'department':
-            domain.append(('department_id', '=', self.department_id.id))
-        elif self.department_key:
-            domain.append(('department_key', '=', self.department_key))
-        return domain
 
     def _check_can_manage(self):
         if any(not plan.can_manage_plan for plan in self):
@@ -157,7 +162,7 @@ class HrManpowerPlan(models.Model):
             'active_id': False,
             'active_ids': [],
             'active_model': 'approval.request',
-            'default_plan_scope': self.plan_scope,
+            'default_manpower_plan_id': self.id,
             'default_company_id': self.company_id.id,
         }
         category = self.env['approval.category'].search([
@@ -166,11 +171,6 @@ class HrManpowerPlan(models.Model):
         ], limit=1)
         if category:
             context['default_category_id'] = category.id
-        if self.plan_scope == 'department':
-            context['default_department_id'] = self.department_id.id
-        elif self.plan_scope == 'project':
-            context['default_department_mode'] = 'existing'
-            context['default_department_ids'] = [Command.set(self.department_ids.ids)]
         action['context'] = context
         return action
 
@@ -209,7 +209,9 @@ class HrManpowerPlanLine(models.Model):
         'hr.job', required=True, check_company=True, index=True,
         domain="['|', ('company_id', '=', False), ('company_id', '=', company_id)]",
     )
-    contract_type_id = fields.Many2one('hr.contract.type', string="Contract Type")
+    contract_type_id = fields.Many2one('hr.contract.type', string="Deployment Type")
+    date_start = fields.Date(string="Date Start")
+    date_end = fields.Date(string="Date End")
     planned_headcount = fields.Integer(string="Planned Headcount", required=True, default=0)
     budgeted_salary = fields.Monetary(currency_field='currency_id', groups='hr.group_hr_manager')
     note = fields.Text()
@@ -219,11 +221,32 @@ class HrManpowerPlanLine(models.Model):
         'Planned headcount cannot be negative.',
     )
 
+    @api.onchange('plan_id')
+    def _onchange_plan_id_dates(self):
+        if self.plan_id:
+            if not self.date_start:
+                self.date_start = self.plan_id.date_start
+            if not self.date_end:
+                self.date_end = self.plan_id.date_end
+
+    @api.constrains('date_start', 'date_end', 'plan_id')
+    def _check_line_dates(self):
+        for line in self:
+            if not line.date_start or not line.date_end:
+                raise ValidationError(_("A plan line needs a date start and a date end."))
+            if line.date_start > line.date_end:
+                raise ValidationError(_("The line end date must be on or after the start date."))
+            plan = line.plan_id
+            if plan.date_start and line.date_start < plan.date_start:
+                raise ValidationError(_("The line start date must fall inside the plan period."))
+            if plan.date_end and line.date_end > plan.date_end:
+                raise ValidationError(_("The line end date must fall inside the plan period."))
+
     @api.constrains('contract_type_id', 'plan_id', 'job_id')
     def _check_line_unique(self):
         for line in self:
             if not line.contract_type_id:
-                raise ValidationError(_("A plan line needs a contract type."))
+                raise ValidationError(_("A plan line needs a deployment type."))
             duplicate = self.search_count([
                 ('id', '!=', line.id),
                 ('plan_id', '=', line.plan_id.id),
@@ -231,4 +254,4 @@ class HrManpowerPlanLine(models.Model):
                 ('contract_type_id', '=', line.contract_type_id.id),
             ])
             if duplicate:
-                raise ValidationError(_("Each job and contract type can appear only once on a manpower plan."))
+                raise ValidationError(_("Each job and deployment type can appear only once on a manpower plan."))

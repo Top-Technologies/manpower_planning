@@ -7,6 +7,4 @@
         action="hr_manpower_plan_action"
         sequence="20"
         groups="hr.group_hr_user"/>
-
-    <delete model="ir.ui.menu" id="menu_approval_manpower_request"/>
 </odoo>
