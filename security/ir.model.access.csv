@@ -3,6 +3,9 @@ access_hr_manpower_plan_user,hr.manpower.plan.user,model_hr_manpower_plan,base.g
 access_hr_manpower_plan_manager,hr.manpower.plan.manager,model_hr_manpower_plan,hr.group_hr_manager,1,1,1,1
 access_hr_manpower_plan_line_user,hr.manpower.plan.line.user,model_hr_manpower_plan_line,base.group_user,1,0,0,0
 access_hr_manpower_plan_line_manager,hr.manpower.plan.line.manager,model_hr_manpower_plan_line,hr.group_hr_manager,1,1,1,1
+access_manpower_request_line_user,manpower.request.line.user,model_manpower_request_line,base.group_user,1,1,1,1
+access_manpower_request_line_hr,manpower.request.line.hr,model_manpower_request_line,hr.group_hr_user,1,1,1,1
+access_manpower_request_line_manager,manpower.request.line.manager,model_manpower_request_line,hr.group_hr_manager,1,1,1,1
 access_manpower_request_seat_user,manpower.request.seat.user,model_manpower_request_seat,base.group_user,1,0,0,0
 access_manpower_request_seat_hr,manpower.request.seat.hr,model_manpower_request_seat,hr.group_hr_user,1,1,1,0
 access_manpower_request_seat_manager,manpower.request.seat.manager,model_manpower_request_seat,hr.group_hr_manager,1,1,1,1

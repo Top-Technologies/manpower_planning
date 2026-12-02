@@ -56,7 +56,7 @@
                             <div class="border rounded p-2 h-100">
                                 <div class="text-muted small">Requested</div>
                                 <div class="fs-3 fw-bold">
-                                    <field name="requested_headcount" nolabel="1" readonly="request_status != 'new'"/>
+                                    <field name="requested_headcount" nolabel="1" readonly="1"/>
                                 </div>
                             </div>
                         </div>
@@ -76,19 +76,18 @@
                         </div>
                     </div>
                     <div class="text-muted small mt-2">
-                        Pipeline is
+                        Totals across all positions on this request. Pipeline is
                         <field name="applicant_headcount" class="oe_inline" nolabel="1"/> applicants +
                         <field name="pending_request_headcount" class="oe_inline" nolabel="1"/> pending +
                         <field name="approved_open_headcount" class="oe_inline" nolabel="1"/> approved still open.
-                        Approved still open includes seats waiting for Fill seats and seats already opened for recruitment.
-                        On a department, Current is employees in that department, job, and deployment type. On a project, Current is employees in the selected departments, job, and deployment type.
+                        Over-quota is a warning only; Fill seats and opening the job still work after approval.
                     </div>
                     <div class="alert alert-danger mt-3 mb-0" role="alert" invisible="quota_status != 'exceeds_plan'">
                         This request is over the quota set on the manpower plan. Net remaining after this request is
                         <field name="forecast_balance" class="oe_inline" nolabel="1"/>.
                     </div>
                     <div class="alert alert-warning mt-3 mb-0" role="alert" invisible="quota_status != 'no_plan'">
-                        Select an approved manpower plan, then a job and deployment type that appear on that plan.
+                        Select an approved manpower plan, then add positions that appear on that plan.
                     </div>
                     <div class="alert alert-info mt-3 mb-0" role="alert"
                         invisible="request_status != 'approved' or manpower_unfilled_headcount &lt; 1">
@@ -121,31 +120,41 @@
                     invisible="not is_manpower_request or plan_scope != 'project'"
                     force_save="1"/>
                 <field name="new_department_name" invisible="1"/>
-                <field name="job_id" readonly="request_status != 'new'"
-                    invisible="not is_manpower_request or has_manpower_job == 'no'"
-                    required="is_manpower_request and has_manpower_job == 'required'"
-                    domain="[('id', 'in', allowed_job_ids)]"/>
-                <field name="contract_type_id" string="Deployment Type" readonly="request_status != 'new'"
-                    invisible="not is_manpower_request or not manpower_plan_id"
-                    required="is_manpower_request and manpower_plan_id"
-                    domain="[('id', 'in', allowed_contract_type_ids)]"/>
-                <field name="date_start" readonly="request_status != 'new'"
-                    invisible="not is_manpower_request or not manpower_plan_id"
-                    required="is_manpower_request and manpower_plan_id"/>
-                <field name="date_end" readonly="request_status != 'new'"
-                    invisible="not is_manpower_request or not manpower_plan_id"
-                    required="is_manpower_request and manpower_plan_id"/>
-                <field name="requested_headcount" readonly="request_status != 'new'"
-                    invisible="not is_manpower_request or has_manpower_headcount == 'no'"
-                    required="is_manpower_request and has_manpower_headcount == 'required'"/>
                 <field name="justification_reason" readonly="request_status != 'new'"
                     invisible="not is_manpower_request or has_manpower_justification == 'no'"
                     required="is_manpower_request and has_manpower_justification == 'required'"/>
+            </xpath>
+            <xpath expr="//page[@name='description']" position="before">
+                <page string="Positions" name="manpower_positions" invisible="not is_manpower_request">
+                    <field name="manpower_line_ids" readonly="request_status != 'new'">
+                        <list editable="bottom">
+                            <field name="allowed_job_ids" column_invisible="1"/>
+                            <field name="allowed_contract_type_ids" column_invisible="1"/>
+                            <field name="job_id" domain="[('id', 'in', allowed_job_ids)]"/>
+                            <field name="contract_type_id" string="Deployment Type"
+                                domain="[('id', 'in', allowed_contract_type_ids)]"/>
+                            <field name="date_start"/>
+                            <field name="date_end"/>
+                            <field name="requested_headcount"/>
+                            <field name="planned_headcount" optional="hide"/>
+                            <field name="actual_headcount" optional="hide"/>
+                            <field name="forecast_balance" optional="show"/>
+                            <field name="quota_status" widget="badge" optional="show"
+                                decoration-success="quota_status == 'within_plan'"
+                                decoration-danger="quota_status == 'exceeds_plan'"
+                                decoration-warning="quota_status == 'no_plan'"/>
+                            <field name="unfilled_headcount" optional="hide" readonly="1"/>
+                            <field name="open_headcount" optional="hide" readonly="1"/>
+                        </list>
+                    </field>
+                </page>
             </xpath>
             <xpath expr="//page[@name='description']" position="after">
                 <page string="Filled seats" name="manpower_seats" invisible="not is_manpower_request" groups="hr.group_hr_user">
                     <field name="manpower_seat_ids" readonly="1">
                         <list>
+                            <field name="line_id"/>
+                            <field name="job_id"/>
                             <field name="fill_type"/>
                             <field name="employee_id" widget="many2one_avatar_employee"/>
                             <field name="department_id"/>
@@ -168,10 +177,6 @@
                 <field name="plan_scope"/>
                 <field name="department_id"/>
                 <field name="department_ids" widget="many2many_tags" optional="show"/>
-                <field name="job_id"/>
-                <field name="contract_type_id" string="Deployment Type" optional="show"/>
-                <field name="date_start" optional="show"/>
-                <field name="date_end" optional="show"/>
                 <field name="requested_headcount"/>
                 <field name="forecast_balance"/>
                 <field name="quota_status" widget="badge"

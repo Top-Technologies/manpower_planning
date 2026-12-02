@@ -36,34 +36,35 @@ class HrApplicant(models.Model):
         self.ensure_one()
         if self.manpower_quota_released or not self.job_id:
             return
-        Request = self.env['approval.request'].sudo()
+        Line = self.env['manpower.request.line'].sudo()
         base = [
-            ('is_manpower_request', '=', True),
-            ('request_status', '=', 'approved'),
-            ('manpower_executed', '=', True),
-            ('manpower_open_headcount', '>', 0),
+            ('request_id.is_manpower_request', '=', True),
+            ('request_id.request_status', '=', 'approved'),
+            ('request_id.manpower_executed', '=', True),
+            ('open_headcount', '>', 0),
             ('job_id', '=', self.job_id.id),
-            ('company_id', '=', self.company_id.id),
+            ('request_id.company_id', '=', self.company_id.id),
         ]
-        request = Request.browse()
+        line = Line.browse()
         if self.department_id:
-            request = Request.search(base + [
-                ('plan_scope', '=', 'department'),
-                ('department_id', '=', self.department_id.id),
-            ], order='date_confirmed, id', limit=1)
-            if not request:
-                request = Request.search(base + [
-                    ('plan_scope', '=', 'project'),
-                    ('department_ids', 'in', self.department_id.id),
-                ], order='date_confirmed, id', limit=1)
-        if not request:
-            request = Request.search(base, order='date_confirmed, id', limit=1)
-        if not request:
+            line = Line.search(base + [
+                ('request_id.plan_scope', '=', 'department'),
+                ('request_id.department_id', '=', self.department_id.id),
+            ], order='request_id.date_confirmed, id', limit=1)
+            if not line:
+                line = Line.search(base + [
+                    ('request_id.plan_scope', '=', 'project'),
+                    ('request_id.department_ids', 'in', self.department_id.id),
+                ], order='request_id.date_confirmed, id', limit=1)
+        if not line:
+            line = Line.search(base, order='request_id.date_confirmed, id', limit=1)
+        if not line:
             return
-        request.write({'manpower_open_headcount': request.manpower_open_headcount - 1})
-        request.message_post(body=_(
-            "One approved seat was fulfilled by applicant %s.",
-            self.display_name,
+        line.write({'open_headcount': line.open_headcount - 1})
+        line.request_id.message_post(body=_(
+            "One approved %(job)s seat was fulfilled by applicant %(applicant)s.",
+            job=line.job_id.display_name,
+            applicant=self.display_name,
         ))
         self.with_context(skip_manpower_release=True).sudo().write({
             'manpower_quota_released': True,
