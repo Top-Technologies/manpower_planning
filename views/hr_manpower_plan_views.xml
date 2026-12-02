@@ -11,6 +11,7 @@
                 <field name="department_ids" widget="many2many_tags" optional="show"/>
                 <field name="date_start"/>
                 <field name="date_end"/>
+                <field name="duration_days" string="Duration (days)"/>
                 <field name="state" widget="badge"
                     decoration-info="state == 'draft'"
                     decoration-success="state == 'approved'"
@@ -66,6 +67,7 @@
                         <group>
                             <field name="date_start" readonly="not can_manage_plan or state != 'draft'"/>
                             <field name="date_end" readonly="not can_manage_plan or state != 'draft'"/>
+                            <field name="duration_days" string="Duration (days)"/>
                             <field name="currency_id" invisible="1"/>
                         </group>
                     </group>
@@ -77,7 +79,9 @@
                                     <field name="currency_id" column_invisible="1"/>
                                     <field name="plan_scope" column_invisible="1"/>
                                     <field name="job_id"/>
-                                    <field name="contract_type_id" required="1"/>
+                                    <field name="contract_type_id" string="Deployment Type" required="1"/>
+                                    <field name="date_start" required="1"/>
+                                    <field name="date_end" required="1"/>
                                     <field name="planned_headcount"/>
                                     <field name="budgeted_salary" groups="hr.group_hr_manager" optional="hide"/>
                                     <field name="note" optional="show"/>
