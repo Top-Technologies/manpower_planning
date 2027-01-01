@@ -1,6 +1,11 @@
 from odoo import Command, api, fields, models, _
 from odoo.exceptions import UserError, ValidationError
 
+DEPLOYMENT_LOCATION_SELECTION = [
+    ('addis_ababa', 'Addis Ababa'),
+    ('out_of_addis_ababa', 'Out of Addis Ababa'),
+]
+
 
 class HrManpowerPlan(models.Model):
     _name = 'hr.manpower.plan'
@@ -210,6 +215,10 @@ class HrManpowerPlanLine(models.Model):
         domain="['|', ('company_id', '=', False), ('company_id', '=', company_id)]",
     )
     contract_type_id = fields.Many2one('hr.contract.type', string="Deployment Type")
+    deployment_location = fields.Selection(
+        DEPLOYMENT_LOCATION_SELECTION,
+        string="Deployment Location",
+    )
     date_start = fields.Date(string="Date Start")
     date_end = fields.Date(string="Date End")
     planned_headcount = fields.Integer(string="Planned Headcount", required=True, default=0)

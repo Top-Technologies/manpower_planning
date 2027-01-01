@@ -133,6 +133,7 @@
                             <field name="job_id" domain="[('id', 'in', allowed_job_ids)]"/>
                             <field name="contract_type_id" string="Deployment Type"
                                 domain="[('id', 'in', allowed_contract_type_ids)]"/>
+                            <field name="deployment_location"/>
                             <field name="date_start"/>
                             <field name="date_end"/>
                             <field name="requested_headcount"/>
