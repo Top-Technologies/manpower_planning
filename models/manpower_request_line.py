@@ -1,6 +1,8 @@
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
 
+from .hr_manpower_plan import DEPLOYMENT_LOCATION_SELECTION
+
 
 class ManpowerRequestLine(models.Model):
     _name = 'manpower.request.line'
@@ -23,6 +25,10 @@ class ManpowerRequestLine(models.Model):
     contract_type_id = fields.Many2one(
         'hr.contract.type', string="Deployment Type",
         domain="[('id', 'in', allowed_contract_type_ids)]",
+    )
+    deployment_location = fields.Selection(
+        DEPLOYMENT_LOCATION_SELECTION,
+        string="Deployment Location",
     )
     date_start = fields.Date(string="Date Start")
     date_end = fields.Date(string="Date End")
@@ -76,6 +82,8 @@ class ManpowerRequestLine(models.Model):
         if plan_line:
             self.date_start = plan_line.date_start
             self.date_end = plan_line.date_end
+            if plan_line.deployment_location:
+                self.deployment_location = plan_line.deployment_location
         elif self.manpower_plan_id:
             self.date_start = self.manpower_plan_id.date_start
             self.date_end = self.manpower_plan_id.date_end

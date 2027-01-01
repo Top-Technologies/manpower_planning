@@ -80,6 +80,7 @@
                                     <field name="plan_scope" column_invisible="1"/>
                                     <field name="job_id"/>
                                     <field name="contract_type_id" string="Deployment Type" required="1"/>
+                                    <field name="deployment_location"/>
                                     <field name="date_start" required="1"/>
                                     <field name="date_end" required="1"/>
                                     <field name="planned_headcount"/>
